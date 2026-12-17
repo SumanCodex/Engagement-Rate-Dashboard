@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EngageTrack</title><link rel="icon" href="/favicon.svg">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><img src="/favicon.svg" alt="" width="30">EngageTrack</div>
+  <nav aria-label="Main">
+    <a href="#overview"><i data-lucide="layout-dashboard"></i>Overview</a>
+    <a href="#posts"><i data-lucide="file-text"></i>Posts</a>
+    <a href="#analytics"><i data-lucide="bar-chart-3"></i>Analytics</a>
+    <a href="#settings"><i data-lucide="settings"></i>Settings</a>
+  </nav>
+</aside>
+<div id="scrim"></div>
+<main>
+  <header>
+    <button class="icon" id="menu" aria-label="Open menu" aria-expanded="false"><i data-lucide="menu"></i></button>
+    <div class="heading"><h1 id="title">Overview</h1><p id="subtitle"></p></div>
+    <input type="search" class="search" id="top-search" placeholder="Search posts" aria-label="Search posts">
+    <button class="icon" aria-label="Notifications"><i data-lucide="bell"></i></button>
+    <details class="profile"><summary aria-label="Profile menu">ET</summary><div><a href="#settings">Settings</a></div></details>
+  </header>
+
+  <p class="state" id="loading" role="status" hidden><span class="spinner"></span>Loading posts…</p>
+  <div class="state error" id="error" role="alert" hidden>Posts couldn’t be loaded. <button class="btn" id="retry">Try again</button></div>
+
+  <div id="content">
+    <section data-view="overview" class="kpis" id="kpis" aria-label="Key metrics"></section>
+    <section data-view="overview" class="card top" id="top" aria-label="Top performing post"></section>
+    <section data-view="overview analytics" class="charts">
+      <figure class="card"><figcaption>Engagement rate comparison</figcaption><div class="chart"><canvas id="bar" role="img" aria-label="Engagement rate by post"></canvas></div></figure>
+      <figure class="card"><figcaption>Interaction breakdown</figcaption><div class="chart"><canvas id="donut" role="img" aria-label="Likes, comments and shares"></canvas></div></figure>
+    </section>
+    <section data-view="overview posts" class="card">
+      <div class="toolbar">
+        <h2>Posts</h2>
+        <input type="search" id="table-search" placeholder="Filter by name" aria-label="Filter posts by name">
+        <select id="sort" aria-label="Sort posts"><option value="">Order added</option><option value="desc">Highest rate first</option><option value="asc">Lowest rate first</option></select>
+        <button class="btn primary" id="add"><i data-lucide="plus"></i>Add New Post</button>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Post Name</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Reach</th><th>Engagement Rate</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <p class="state" id="empty" hidden></p>
+    </section>
+    <section data-view="settings" class="card">
+      <h2>Interface states</h2><p class="muted">Preview the designs used while data loads or fails.</p>
+      <button class="btn" data-state="loading">Show loading</button> <button class="btn" data-state="error">Show error</button>
+    </section>
+  </div>
+</main>
+
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="form" novalidate>
+    <h2 id="modal-title">Add post</h2>
+    <label>Post Name<input name="name" type="text" maxlength="60" required><small></small></label>
+    <div class="grid">
+      <label>Likes<input name="likes" type="number" min="0" step="1" required><small></small></label>
+      <label>Comments<input name="comments" type="number" min="0" step="1" required><small></small></label>
+      <label>Shares<input name="shares" type="number" min="0" step="1" required><small></small></label>
+      <label>Reach<input name="reach" type="number" min="1" step="1" required><small></small></label>
+    </div>
+    <div class="actions"><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary">Save Post</button></div>
+  </form>
+</dialog>
+<script type="module" src="/src/main.js"></script>
+</body></html>
