@@ -1,649 +1,486 @@
-// ------------------------------
-// EngageTrack - Main JavaScript
-// ------------------------------
+const STORAGE_KEY = "engagetrack_posts_v2";
+const THEME_KEY = "engagetrack_theme";
 
-// Local storage key
-const STORAGE_KEY = "engagetrack_posts";
-
-
-// ------------------------------
-// Sample Posts
-// ------------------------------
-
-const SAMPLE_POSTS = [
-    {
-        id: "sample-1",
-        name: "Spring Product Launch",
-        likes: 1240,
-        comments: 86,
-        shares: 142,
-        reach: 18500
-    },
-    {
-        id: "sample-2",
-        name: "Behind the Scenes",
-        likes: 980,
-        comments: 64,
-        shares: 91,
-        reach: 24000
-    },
-    {
-        id: "sample-3",
-        name: "Customer Success Story",
-        likes: 690,
-        comments: 42,
-        shares: 73,
-        reach: 12800
-    },
-    {
-        id: "sample-4",
-        name: "Weekly Tips and Tricks",
-        likes: 2150,
-        comments: 134,
-        shares: 248,
-        reach: 42000
-    }
+const DEFAULT_POSTS = [
+  {
+    id: crypto.randomUUID(),
+    name: "Spring Product Launch",
+    likes: 1240,
+    comments: 86,
+    shares: 142,
+    reach: 18500,
+  },
+  {
+    id: crypto.randomUUID(),
+    name: "Customer Success Story",
+    likes: 690,
+    comments: 42,
+    shares: 73,
+    reach: 12800,
+  },
+  {
+    id: crypto.randomUUID(),
+    name: "Weekly Tips and Tricks",
+    likes: 2150,
+    comments: 134,
+    shares: 248,
+    reach: 42000,
+  },
 ];
 
+let posts = loadPosts();
+let lastDeleted = null;
+let toastTimer = null;
 
-// ------------------------------
 // DOM Elements
-// ------------------------------
+const scrollToNewPostBtn = document.getElementById("scrollToNewPostBtn");
+const themeToggleBtn = document.getElementById("themeToggleBtn");
+const newPostSection = document.getElementById("newPostSection");
 
-const elements = {
-    totalPosts: document.getElementById("totalPosts"),
-    averageRate: document.getElementById("averageRate"),
-    totalReach: document.getElementById("totalReach"),
-    totalInteractions: document.getElementById("totalInteractions"),
+const postForm = document.getElementById("postForm");
+const postNameInput = document.getElementById("postName");
+const likesInput = document.getElementById("likes");
+const commentsInput = document.getElementById("comments");
+const sharesInput = document.getElementById("shares");
+const reachInput = document.getElementById("reach");
 
-    topPostName: document.getElementById("topPostName"),
-    topPostRate: document.getElementById("topPostRate"),
-    topPostMeta: document.getElementById("topPostMeta"),
+const previewInteractions = document.getElementById("previewInteractions");
+const previewRate = document.getElementById("previewRate");
 
-    postForm: document.getElementById("postForm"),
-    postName: document.getElementById("postName"),
-    likes: document.getElementById("likes"),
-    comments: document.getElementById("comments"),
-    shares: document.getElementById("shares"),
-    reach: document.getElementById("reach"),
+const spotlightSection = document.getElementById("spotlightSection");
+const spotlightTitle = document.getElementById("spotlightTitle");
+const spotlightDelta = document.getElementById("spotlightDelta");
+const spotlightLikes = document.getElementById("spotlightLikes");
+const spotlightComments = document.getElementById("spotlightComments");
+const spotlightShares = document.getElementById("spotlightShares");
+const spotlightInteractions = document.getElementById("spotlightInteractions");
+const spotlightReach = document.getElementById("spotlightReach");
+const spotlightRate = document.getElementById("spotlightRate");
 
-    formMessage: document.getElementById("formMessage"),
-    tableMessage: document.getElementById("tableMessage"),
+const kpiTotalPosts = document.getElementById("kpiTotalPosts");
+const kpiAvgRate = document.getElementById("kpiAvgRate");
+const kpiTotalReach = document.getElementById("kpiTotalReach");
 
-    tableBody: document.getElementById("postsTableBody"),
-    exportButton: document.getElementById("exportButton")
-};
+const csvFileInput = document.getElementById("csvFile");
+const fileNameDisplay = document.getElementById("fileNameDisplay");
+const loadCsvBtn = document.getElementById("loadCsvBtn");
+const downloadSampleBtn = document.getElementById("downloadSampleBtn");
+const exportCsvBtn = document.getElementById("exportCsvBtn");
 
+const searchInput = document.getElementById("searchInput");
+const sortSelect = document.getElementById("sortSelect");
+const postsTableBody = document.getElementById("postsTableBody");
+const emptyState = document.getElementById("emptyState");
 
-// ------------------------------
-// Number Formatting
-// ------------------------------
+const toast = document.getElementById("toast");
+const toastMessage = document.getElementById("toastMessage");
+const toastUndoBtn = document.getElementById("toastUndoBtn");
 
-const numberFormatter = new Intl.NumberFormat();
+// Theme Setup
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const isDark = theme === "dark";
+  themeToggleBtn.setAttribute(
+    "aria-label",
+    isDark ? "Switch to light mode" : "Switch to dark mode"
+  );
+  themeToggleBtn.setAttribute(
+    "title",
+    isDark ? "Switch to light mode" : "Switch to dark mode"
+  );
+}
 
-function formatNumber(number) {
-    return numberFormatter.format(number);
+function initTheme() {
+  try {
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    if (savedTheme === "dark" || savedTheme === "light") {
+      applyTheme(savedTheme);
+      return;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(prefersDark ? "dark" : "light");
+}
+
+themeToggleBtn.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme");
+  const next = current === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    // Ignore storage errors
+  }
+});
+
+// Smooth Scroll to Add New Post
+scrollToNewPostBtn.addEventListener("click", () => {
+  newPostSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  setTimeout(() => {
+    postNameInput.focus({ preventScroll: true });
+  }, 450);
+});
+
+// Helpers
+function loadPosts() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Fallback to defaults if storage is unavailable
+  }
+  return [...DEFAULT_POSTS];
+}
+
+function savePosts() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getInteractions(post) {
+  return post.likes + post.comments + post.shares;
+}
+
+function getEngagementRate(post) {
+  if (!post.reach || post.reach <= 0) return 0;
+  return (getInteractions(post) / post.reach) * 100;
+}
+
+function formatNumber(num) {
+  return Number(num).toLocaleString("en-US");
 }
 
 function formatRate(rate) {
-    return `${rate.toFixed(2)}%`;
+  return `${rate.toFixed(2)}%`;
 }
 
+function showToast(message, options = {}) {
+  const { canUndo = false, variant = "success" } = options;
 
-// ------------------------------
-// Engagement Calculations
-// ------------------------------
+  toastMessage.textContent = message;
+  toast.classList.remove("toast-error", "toast-success");
+  toast.classList.add(variant === "error" ? "toast-error" : "toast-success");
+  toastUndoBtn.classList.toggle("hidden", !canUndo);
+  toast.classList.add("show");
 
-function calculateInteractions(post) {
-    return post.likes + post.comments + post.shares;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 3200);
 }
 
-function calculateEngagementRate(post) {
+// Live Form Preview
+function updateLivePreview() {
+  const likes = Math.max(0, parseInt(likesInput.value, 10) || 0);
+  const comments = Math.max(0, parseInt(commentsInput.value, 10) || 0);
+  const shares = Math.max(0, parseInt(sharesInput.value, 10) || 0);
+  const reach = parseInt(reachInput.value, 10) || 0;
 
-    // Reach must be greater than zero.
-    if (post.reach <= 0) {
-        return 0;
-    }
+  const interactions = likes + comments + shares;
+  const rate = reach > 0 ? (interactions / reach) * 100 : 0;
 
-    const interactions = calculateInteractions(post);
-
-    return (interactions / post.reach) * 100;
+  previewInteractions.textContent = formatNumber(interactions);
+  previewRate.textContent = formatRate(rate);
 }
 
-
-// ------------------------------
-// Local Storage Functions
-// ------------------------------
-
-function cloneSamplePosts() {
-    return SAMPLE_POSTS.map(post => ({ ...post }));
-}
-
-
-// Check whether a saved post has valid data.
-function isValidPost(post) {
-
-    if (!post || typeof post !== "object") {
-        return false;
-    }
-
-    return (
-        typeof post.id === "string" &&
-        typeof post.name === "string" &&
-        post.name.trim().length > 0 &&
-        Number.isSafeInteger(post.likes) &&
-        post.likes >= 0 &&
-        Number.isSafeInteger(post.comments) &&
-        post.comments >= 0 &&
-        Number.isSafeInteger(post.shares) &&
-        post.shares >= 0 &&
-        Number.isSafeInteger(post.reach) &&
-        post.reach > 0
-    );
-}
-
-
-// Load records from localStorage.
-// Sample posts are inserted only on the first launch.
-function loadPosts() {
-
-    try {
-
-        const savedData = localStorage.getItem(STORAGE_KEY);
-
-        if (savedData === null) {
-
-            const initialPosts = cloneSamplePosts();
-
-            localStorage.setItem(
-                STORAGE_KEY,
-                JSON.stringify(initialPosts)
-            );
-
-            return initialPosts;
-        }
-
-        const parsedData = JSON.parse(savedData);
-
-        if (Array.isArray(parsedData)) {
-            return parsedData.filter(isValidPost);
-        }
-
-        throw new Error("Invalid saved data.");
-
-    } catch (error) {
-
-        console.error("Could not load saved posts:", error);
-
-        const initialPosts = cloneSamplePosts();
-
-        // Try restoring sample data if saved data is invalid.
-        savePostsToStorage(initialPosts);
-
-        return initialPosts;
-    }
-}
-
-
-// Save records to localStorage.
-function savePostsToStorage(posts) {
-
-    try {
-
-        localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(posts)
-        );
-
-        return true;
-
-    } catch (error) {
-
-        console.error("Could not save posts:", error);
-
-        return false;
-    }
-}
-
-
-// ------------------------------
-// Application Data
-// ------------------------------
-
-let posts = loadPosts();
-
-
-// ------------------------------
-// Message Handling
-// ------------------------------
-
-function showMessage(element, message, type = "success") {
-
-    element.textContent = message;
-
-    if (element === elements.formMessage) {
-        element.classList.remove("success", "error");
-
-        if (message) {
-            element.classList.add(type);
-        }
-    }
-}
-
-
-// ------------------------------
-// Dashboard Rendering
-// ------------------------------
-
-function renderDashboard() {
-
-    renderStatistics();
-
-    renderTopPost();
-
-    renderPostsTable();
-
-    // Disable CSV export when there are no records.
-    elements.exportButton.disabled = posts.length === 0;
-}
-
-
-// Update the four overview statistics.
-function renderStatistics() {
-
-    const totalPosts = posts.length;
-
-    const totalReach = posts.reduce(
-        (sum, post) => sum + post.reach,
-        0
-    );
-
-    const totalInteractions = posts.reduce(
-        (sum, post) => sum + calculateInteractions(post),
-        0
-    );
-
-    // Average engagement rate across all posts.
-    const totalRate = posts.reduce(
-        (sum, post) => sum + calculateEngagementRate(post),
-        0
-    );
-
-    const averageRate = totalPosts > 0
-        ? totalRate / totalPosts
-        : 0;
-
-    elements.totalPosts.textContent = formatNumber(totalPosts);
-
-    elements.averageRate.textContent = formatRate(averageRate);
-
-    elements.totalReach.textContent = formatNumber(totalReach);
-
-    elements.totalInteractions.textContent = formatNumber(totalInteractions);
-}
-
-
-// Find and display the post with the highest engagement rate.
-function renderTopPost() {
-
-    if (posts.length === 0) {
-
-        elements.topPostName.textContent = "No posts yet";
-        elements.topPostRate.textContent = "--";
-        elements.topPostMeta.textContent =
-            "Add a post to see your best performer.";
-
-        return;
-    }
-
-    const topPost = posts.reduce((best, current) => {
-
-        if (
-            calculateEngagementRate(current) >
-            calculateEngagementRate(best)
-        ) {
-            return current;
-        }
-
-        return best;
-
-    }, posts[0]);
-
-    const topRate = calculateEngagementRate(topPost);
-    const topInteractions = calculateInteractions(topPost);
-
-    elements.topPostName.textContent = topPost.name;
-
-    elements.topPostRate.textContent = formatRate(topRate);
-
-    elements.topPostMeta.textContent =
-        `${formatNumber(topInteractions)} interactions · ` +
-        `${formatNumber(topPost.reach)} reach`;
-}
-
-
-// ------------------------------
-// Table Rendering
-// ------------------------------
-
-// Creates a table cell without using HTML strings.
-function createCell(row, value) {
-
-    const cell = document.createElement("td");
-
-    cell.textContent = value;
-
-    row.appendChild(cell);
-
-    return cell;
-}
-
-
-// Render all posts inside the table.
-function renderPostsTable() {
-
-    elements.tableBody.replaceChildren();
-
-    if (posts.length === 0) {
-
-        const row = document.createElement("tr");
-        const cell = document.createElement("td");
-
-        cell.colSpan = 8;
-        cell.className = "empty-cell";
-        cell.textContent =
-            "No posts available. Add your first post using the form above.";
-
-        row.appendChild(cell);
-        elements.tableBody.appendChild(row);
-
-        return;
-    }
-
-    posts.forEach(post => {
-
-        const row = document.createElement("tr");
-
-        const interactions = calculateInteractions(post);
-        const engagementRate = calculateEngagementRate(post);
-
-        // Post name
-        createCell(row, post.name);
-
-        // Individual statistics
-        createCell(row, formatNumber(post.likes));
-        createCell(row, formatNumber(post.comments));
-        createCell(row, formatNumber(post.shares));
-        createCell(row, formatNumber(post.reach));
-
-        // Total interactions
-        createCell(row, formatNumber(interactions));
-
-        // Engagement rate
-        const rateCell = document.createElement("td");
-        const rateBadge = document.createElement("span");
-
-        rateBadge.className = "rate-pill";
-        rateBadge.textContent = formatRate(engagementRate);
-
-        rateCell.appendChild(rateBadge);
-        row.appendChild(rateCell);
-
-        // Delete button
-        const actionCell = document.createElement("td");
-        const deleteButton = document.createElement("button");
-
-        deleteButton.type = "button";
-        deleteButton.className = "delete-button";
-        deleteButton.textContent = "Delete";
-
-        deleteButton.setAttribute(
-            "aria-label",
-            `Delete ${post.name}`
-        );
-
-        deleteButton.addEventListener("click", () => {
-            deletePost(post.id);
-        });
-
-        actionCell.appendChild(deleteButton);
-        row.appendChild(actionCell);
-
-        elements.tableBody.appendChild(row);
-    });
-}
-
-
-// ------------------------------
-// Generate Unique ID
-// ------------------------------
-
-function generatePostId() {
-
-    if (
-        typeof crypto !== "undefined" &&
-        typeof crypto.randomUUID === "function"
-    ) {
-        return crypto.randomUUID();
-    }
-
-    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-
-// ------------------------------
-// Add New Post
-// ------------------------------
-
-function getIntegerValue(input, label, minimum = 0) {
-
-    const rawValue = input.value.trim();
-    const value = Number(rawValue);
-
-    if (
-        rawValue === "" ||
-        !Number.isSafeInteger(value) ||
-        value < minimum
-    ) {
-        throw new Error(
-            `${label} must be a whole number of at least ${minimum}.`
-        );
-    }
-
-    return value;
-}
-
-
-elements.postForm.addEventListener("submit", function(event) {
-
-    event.preventDefault();
-
-    const name = elements.postName.value.trim();
-
-    try {
-
-        if (name.length === 0) {
-            throw new Error("Please enter a post name.");
-        }
-
-        if (name.length > 80) {
-            throw new Error("Post name cannot exceed 80 characters.");
-        }
-
-        const likes = getIntegerValue(elements.likes, "Likes");
-        const comments = getIntegerValue(elements.comments, "Comments");
-        const shares = getIntegerValue(elements.shares, "Shares");
-
-        // Reach must be at least 1 to avoid division by zero.
-        const reach = getIntegerValue(elements.reach, "Reach", 1);
-
-        const newPost = {
-            id: generatePostId(),
-            name: name,
-            likes: likes,
-            comments: comments,
-            shares: shares,
-            reach: reach
-        };
-
-        // Add the new post at the beginning of the array.
-        posts.unshift(newPost);
-
-        const saved = savePostsToStorage(posts);
-
-        // Update the dashboard.
-        renderDashboard();
-
-        // Reset the form.
-        elements.postForm.reset();
-
-        showMessage(
-            elements.formMessage,
-            saved
-                ? "Post added successfully!"
-                : "Post added, but browser storage is unavailable.",
-            saved ? "success" : "error"
-        );
-
-        elements.postName.focus();
-
-    } catch (error) {
-
-        showMessage(
-            elements.formMessage,
-            error.message,
-            "error"
-        );
-    }
-
+[likesInput, commentsInput, sharesInput, reachInput].forEach((input) => {
+  input.addEventListener("input", updateLivePreview);
 });
 
+// Add Post
+postForm.addEventListener("submit", (e) => {
+  e.preventDefault();
 
-// ------------------------------
-// Delete Post
-// ------------------------------
+  const name = postNameInput.value.trim();
+  const likes = Number(likesInput.value);
+  const comments = Number(commentsInput.value);
+  const shares = Number(sharesInput.value);
+  const reach = Number(reachInput.value);
 
-function deletePost(postId) {
+  if (!name) {
+    showToast("Please enter a post name.", { variant: "error" });
+    return;
+  }
+  if (
+    !Number.isInteger(likes) || likes < 0 ||
+    !Number.isInteger(comments) || comments < 0 ||
+    !Number.isInteger(shares) || shares < 0
+  ) {
+    showToast("Likes, comments, and shares must be whole numbers (0 or higher).", { variant: "error" });
+    return;
+  }
+  if (!Number.isInteger(reach) || reach <= 0) {
+    showToast("Reach must be a whole number greater than 0.", { variant: "error" });
+    return;
+  }
 
-    const postToDelete = posts.find(
-        post => post.id === postId
-    );
+  const newPost = {
+    id: crypto.randomUUID(),
+    name,
+    likes,
+    comments,
+    shares,
+    reach,
+  };
 
-    if (!postToDelete) {
-        return;
+  posts.unshift(newPost);
+  savePosts();
+  postForm.reset();
+  updateLivePreview();
+  render();
+  showToast(`Added "${name}"`);
+});
+
+// CSV Import / Export
+csvFileInput.addEventListener("change", () => {
+  const file = csvFileInput.files[0];
+  fileNameDisplay.textContent = file ? file.name : "No file selected";
+});
+
+loadCsvBtn.addEventListener("click", () => {
+  const file = csvFileInput.files[0];
+  if (!file) {
+    showToast("Please select a CSV file first.", { variant: "error" });
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    try {
+      const text = String(event.target.result || "").trim();
+      const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+
+      if (lines.length < 2) {
+        throw new Error("CSV must contain a header row and at least one post.");
+      }
+
+      const imported = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+        if (cols.length < 5) {
+          throw new Error(`Row ${i + 1} is missing required columns.`);
+        }
+        const [name, l, c, s, r] = cols;
+        const likes = Number(l);
+        const comments = Number(c);
+        const shares = Number(s);
+        const reach = Number(r);
+
+        if (
+          !name ||
+          !Number.isInteger(likes) || likes < 0 ||
+          !Number.isInteger(comments) || comments < 0 ||
+          !Number.isInteger(shares) || shares < 0 ||
+          !Number.isInteger(reach) || reach <= 0
+        ) {
+          throw new Error(`Invalid values on row ${i + 1}. Ensure numeric fields are whole numbers and Reach > 0.`);
+        }
+
+        imported.push({
+          id: crypto.randomUUID(),
+          name,
+          likes,
+          comments,
+          shares,
+          reach,
+        });
+      }
+
+      posts = imported;
+      savePosts();
+      render();
+      showToast(`Successfully loaded ${imported.length} posts.`);
+    } catch (err) {
+      showToast(err.message, { variant: "error" });
     }
+  };
+  reader.readAsText(file);
+});
 
-    posts = posts.filter(
-        post => post.id !== postId
-    );
+downloadSampleBtn.addEventListener("click", () => {
+  const sample = [
+    "Post Name,Likes,Comments,Shares,Reach",
+    "Spring Launch,1200,80,100,18000",
+    "Behind the Scenes,900,50,70,12000",
+    "Community Q&A,640,95,45,9500",
+  ].join("\n");
+  triggerDownload(sample, "engagetrack-sample.csv");
+  showToast("Downloaded sample CSV.");
+});
 
-    const saved = savePostsToStorage(posts);
+exportCsvBtn.addEventListener("click", () => {
+  if (posts.length === 0) {
+    showToast("No posts available to export.", { variant: "error" });
+    return;
+  }
+  const rows = [
+    "Post Name,Likes,Comments,Shares,Reach",
+    ...posts.map((p) => `"${p.name.replace(/"/g, '""')}",${p.likes},${p.comments},${p.shares},${p.reach}`),
+  ];
+  triggerDownload(rows.join("\n"), `engagetrack-posts-${new Date().toISOString().slice(0, 10)}.csv`);
+  showToast("Exported CSV file");
+});
 
-    renderDashboard();
-
-    showMessage(
-        elements.tableMessage,
-        saved
-            ? `"${postToDelete.name}" was deleted.`
-            : "Post deleted, but browser storage is unavailable."
-    );
+function triggerDownload(content, filename) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
+// Search & Sort
+searchInput.addEventListener("input", render);
+sortSelect.addEventListener("change", render);
 
-// ------------------------------
-// CSV Export
-// ------------------------------
+// Undo Delete
+toastUndoBtn.addEventListener("click", () => {
+  if (lastDeleted) {
+    posts.splice(lastDeleted.index, 0, lastDeleted.post);
+    lastDeleted = null;
+    savePosts();
+    render();
+    toast.classList.remove("show");
+  }
+});
 
-// Escape CSV values so commas and quotation marks
-// inside post names do not break the file.
-function escapeCSV(value) {
+// Main Render
+function render() {
+  const totalPosts = posts.length;
+  const totalReach = posts.reduce((sum, p) => sum + p.reach, 0);
+  const avgRate =
+    totalPosts > 0
+      ? posts.reduce((sum, p) => sum + getEngagementRate(p), 0) / totalPosts
+      : 0;
 
-    const text = String(value);
+  // KPIs
+  kpiTotalPosts.textContent = formatNumber(totalPosts);
+  kpiAvgRate.textContent = formatRate(avgRate);
+  kpiTotalReach.textContent = formatNumber(totalReach);
 
-    return `"${text.replace(/"/g, '""')}"`;
-}
-
-
-function exportCSV() {
-
-    if (posts.length === 0) {
-        showMessage(
-            elements.tableMessage,
-            "There are no posts to export."
-        );
-        return;
+  // Top Performing Post Spotlight
+  let topPost = null;
+  let maxRate = -1;
+  posts.forEach((p) => {
+    const rate = getEngagementRate(p);
+    if (rate > maxRate) {
+      maxRate = rate;
+      topPost = p;
     }
+  });
 
-    const headers = [
-        "Post Name",
-        "Likes",
-        "Comments",
-        "Shares",
-        "Reach",
-        "Total Interactions",
-        "Engagement Rate (%)"
-    ];
+  if (topPost) {
+    spotlightSection.classList.remove("hidden");
+    const delta = maxRate - avgRate;
+    spotlightTitle.textContent = topPost.name;
+    spotlightDelta.textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(2)}% vs avg`;
+    spotlightLikes.textContent = formatNumber(topPost.likes);
+    spotlightComments.textContent = formatNumber(topPost.comments);
+    spotlightShares.textContent = formatNumber(topPost.shares);
+    spotlightInteractions.textContent = formatNumber(getInteractions(topPost));
+    spotlightReach.textContent = formatNumber(topPost.reach);
+    spotlightRate.textContent = formatRate(maxRate);
+  } else {
+    spotlightSection.classList.add("hidden");
+  }
 
-    const rows = posts.map(post => {
+  // Filter & Sort Table
+  const query = searchInput.value.trim().toLowerCase();
+  const sortMode = sortSelect.value;
 
-        return [
-            post.name,
-            post.likes,
-            post.comments,
-            post.shares,
-            post.reach,
-            calculateInteractions(post),
-            calculateEngagementRate(post).toFixed(2)
-        ];
+  const filtered = posts.filter((p) => p.name.toLowerCase().includes(query));
+  filtered.sort((a, b) => {
+    switch (sortMode) {
+      case "rate-asc":
+        return getEngagementRate(a) - getEngagementRate(b);
+      case "reach-desc":
+        return b.reach - a.reach;
+      case "interactions-desc":
+        return getInteractions(b) - getInteractions(a);
+      case "name-asc":
+        return a.name.localeCompare(b.name);
+      case "rate-desc":
+      default:
+        return getEngagementRate(b) - getEngagementRate(a);
+    }
+  });
 
+  postsTableBody.innerHTML = "";
+  if (filtered.length === 0) {
+    emptyState.classList.remove("hidden");
+    return;
+  }
+  emptyState.classList.add("hidden");
+
+  filtered.forEach((post) => {
+    const interactions = getInteractions(post);
+    const rate = getEngagementRate(post);
+    const barWidth = maxRate > 0 ? Math.min(100, (rate / maxRate) * 100) : 0;
+    const isTop = topPost && post.id === topPost.id;
+
+    const tr = document.createElement("tr");
+    if (isTop) tr.classList.add("is-top-post");
+
+    tr.innerHTML = `
+      <td>
+        <div class="post-name-cell">
+          <span>${escapeHtml(post.name)}</span>
+          ${isTop ? '<span class="top-pill">★ Top</span>' : ""}
+        </div>
+      </td>
+      <td class="num-col">${formatNumber(post.likes)}</td>
+      <td class="num-col">${formatNumber(post.comments)}</td>
+      <td class="num-col">${formatNumber(post.shares)}</td>
+      <td class="num-col">${formatNumber(post.reach)}</td>
+      <td class="num-col">${formatNumber(interactions)}</td>
+      <td class="rate-col">
+        <div class="rate-cell">
+          <div class="rate-bar-bg">
+            <div class="rate-bar-fill" style="width: ${barWidth.toFixed(1)}%"></div>
+          </div>
+          <span class="rate-badge">${formatRate(rate)}</span>
+        </div>
+      </td>
+      <td class="action-col">
+        <button type="button" class="btn-delete" data-id="${post.id}">Delete</button>
+      </td>
+    `;
+
+    tr.querySelector(".btn-delete").addEventListener("click", () => {
+      const index = posts.findIndex((item) => item.id === post.id);
+      if (index !== -1) {
+        lastDeleted = { post: posts[index], index };
+        posts.splice(index, 1);
+        savePosts();
+        render();
+        showToast(`Deleted "${post.name}"`, { canUndo: true });
+      }
     });
 
-    const csvContent = [
-        headers,
-        ...rows
-    ]
-        .map(row => row.map(escapeCSV).join(","))
-        .join("\r\n");
-
-    // BOM helps Excel recognize UTF-8 files correctly.
-    const blob = new Blob(
-        ["\uFEFF", csvContent],
-        { type: "text/csv;charset=utf-8;" }
-    );
-
-    const url = URL.createObjectURL(blob);
-
-    const downloadLink = document.createElement("a");
-
-    downloadLink.href = url;
-    downloadLink.download =
-        `engagetrack-posts-${new Date().toISOString().slice(0, 10)}.csv`;
-
-    document.body.appendChild(downloadLink);
-
-    downloadLink.click();
-
-    downloadLink.remove();
-
-    // Release the temporary download URL.
-    setTimeout(() => {
-        URL.revokeObjectURL(url);
-    }, 1000);
-
-    showMessage(
-        elements.tableMessage,
-        "CSV exported successfully!"
-    );
+    postsTableBody.appendChild(tr);
+  });
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-// Export button event listener.
-elements.exportButton.addEventListener("click", exportCSV);
-
-
-// ------------------------------
-// Initial Dashboard Load
-// ------------------------------
-
-// Display the saved or sample posts on page load.
-renderDashboard();
+// Initial render
+initTheme();
+updateLivePreview();
+render();
