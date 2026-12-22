@@ -195,7 +195,7 @@
             <h2>Import CSV Data</h2>
             <p class="card-subtitle">Upload a CSV file to replace all current posts.</p>
           </div>
-          <button type="button" id="downloadSampleBtn" class="btn-link">Sample CSV</button>
+          <a href="example.csv" download="example.csv" id="downloadSampleBtn" class="btn-link">Sample CSV</a>
         </div>
 
         <div class="csv-controls">
@@ -204,7 +204,10 @@
             <span id="fileNameDisplay" class="file-name">No file selected</span>
           </label>
           <input type="file" id="csvFile" accept=".csv,text/csv" class="visually-hidden" />
-          <button type="button" id="loadCsvBtn" class="btn btn-primary btn-block">Load Data</button>
+          <div class="csv-btn-row">
+            <button type="button" id="loadCsvBtn" class="btn btn-primary">Load Data</button>
+            <button type="button" id="defaultDataBtn" class="btn btn-danger-soft">Default Data</button>
+          </div>
         </div>
 
         <div class="csv-format-box">
