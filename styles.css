@@ -176,9 +176,10 @@ h1, h2, h3, p {
 }
 
 #scrollToNewPostBtn {
-  font-size: 1.2rem;
+  font-size: 1.3rem;
   width:38px;
   height:38px;
+  padding:0;
 }
 
 /* Theme Icon Toggle */
