@@ -5,6 +5,8 @@ const SAMPLE_CSV_PATH = "example.csv";
 let posts = [];
 let lastDeleted = null;
 let toastTimer = null;
+let selectedFileName = "";
+let resizeTimer = null;
 
 // DOM Elements
 const scrollToNewPostBtn = document.getElementById("scrollToNewPostBtn");
@@ -49,6 +51,70 @@ const emptyState = document.getElementById("emptyState");
 const toast = document.getElementById("toast");
 const toastMessage = document.getElementById("toastMessage");
 const toastUndoBtn = document.getElementById("toastUndoBtn");
+
+// Filename Truncation Based on Viewport / Label Width
+function getMaxFileChars() {
+  const label = fileNameDisplay.closest(".file-input-label");
+  const btn = label ? label.querySelector(".file-btn") : null;
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
+
+  // Measure available width inside the label minus the "Choose File" button & padding
+  let availableWidth = 0;
+  if (label) {
+    const labelWidth = label.clientWidth || label.getBoundingClientRect().width;
+    const btnWidth = btn ? btn.getBoundingClientRect().width : 92;
+    availableWidth = labelWidth - btnWidth - 36;
+  }
+
+  // Fallback / responsive guardrails for narrow screens
+  if (availableWidth <= 0) {
+    if (viewportWidth <= 420) return 12;
+    if (viewportWidth <= 600) return 16;
+    if (viewportWidth <= 920) return 26;
+    if (viewportWidth <= 1180) return 20;
+    return 24;
+  }
+
+  // ~7.2px per character at 0.82rem Inter, clamped so it never breaks layout
+  const estimatedChars = Math.floor(availableWidth / 7.2);
+  if (viewportWidth <= 340) {
+    return Math.max(10, Math.min(estimatedChars, 16));
+  }
+  if (viewportWidth <= 670) {
+    return Math.max(14, Math.min(estimatedChars, 34));
+  }
+  return Math.max(12, Math.min(estimatedChars, 28));
+}
+
+function formatFileNameForViewport(fileName) {
+  if (!fileName) return "No file selected";
+
+  const maxChars = getMaxFileChars();
+  if (fileName.length <= maxChars) return fileName;
+
+  const dotIndex = fileName.lastIndexOf(".");
+  const hasExt = dotIndex > 0 && fileName.length - dotIndex <= 6;
+  const ext = hasExt ? fileName.slice(dotIndex) : "";
+  const base = hasExt ? fileName.slice(0, dotIndex) : fileName;
+
+  // Keep extension visible (e.g., "example-csv-08832...csv")
+  const budgetForBase = Math.max(4, maxChars - ext.length - 3);
+  if (base.length <= budgetForBase) {
+    return `${base}${ext}`;
+  }
+
+  return `${base.slice(0, budgetForBase)}...${ext}`;
+}
+
+function updateFileNameDisplay() {
+  if (!selectedFileName) {
+    fileNameDisplay.textContent = "No file selected";
+    fileNameDisplay.removeAttribute("title");
+    return;
+  }
+  fileNameDisplay.textContent = formatFileNameForViewport(selectedFileName);
+  fileNameDisplay.title = selectedFileName;
+}
 
 // Theme Setup
 function applyTheme(theme) {
@@ -212,7 +278,8 @@ async function loadDefaultCsv({ showNotification = true } = {}) {
     posts = parseCsvText(text);
     savePosts();
     csvFileInput.value = "";
-    fileNameDisplay.textContent = "No file selected";
+    selectedFileName = "";
+    updateFileNameDisplay();
     render();
     if (showNotification) {
       showToast(`Restored ${posts.length} default posts from ${SAMPLE_CSV_PATH}.`);
@@ -357,6 +424,11 @@ function render() {
 }
 
 // Event Listeners
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(updateFileNameDisplay, 80);
+});
+
 scrollToNewPostBtn.addEventListener("click", () => {
   newPostSection.scrollIntoView({ behavior: "smooth" });
   setTimeout(() => postNameInput.focus(), 350);
@@ -404,7 +476,8 @@ postForm.addEventListener("submit", (e) => {
 
 csvFileInput.addEventListener("change", () => {
   const file = csvFileInput.files[0];
-  fileNameDisplay.textContent = file ? file.name : "No file selected";
+  selectedFileName = file ? file.name : "";
+  updateFileNameDisplay();
 });
 
 loadCsvBtn.addEventListener("click", () => {
@@ -495,6 +568,7 @@ toastUndoBtn.addEventListener("click", () => {
 async function init() {
   initTheme();
   updateLivePreview();
+  updateFileNameDisplay();
 
   const stored = loadStoredPosts();
   if (stored && stored.length > 0) {
