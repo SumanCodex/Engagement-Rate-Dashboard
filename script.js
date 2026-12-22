@@ -581,3 +581,20 @@ async function init() {
 }
 
 init();
+
+
+sortSelect.addEventListener("mousedown", () => {
+  sortSelect.classList.toggle("is-open");
+});
+sortSelect.addEventListener("keydown", (e) => {
+  if ([" ", "Enter", "ArrowDown", "ArrowUp"].includes(e.key)) {
+    sortSelect.classList.add("is-open");
+  }
+});
+sortSelect.addEventListener("change", () => {
+  sortSelect.classList.remove("is-open");
+  render();
+});
+sortSelect.addEventListener("blur", () => {
+  sortSelect.classList.remove("is-open");
+});
