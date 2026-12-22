@@ -1,34 +1,8 @@
 const STORAGE_KEY = "engagetrack_posts_v2";
 const THEME_KEY = "engagetrack_theme";
+const SAMPLE_CSV_PATH = "example.csv";
 
-const DEFAULT_POSTS = [
-  {
-    id: crypto.randomUUID(),
-    name: "Spring Product Launch",
-    likes: 1240,
-    comments: 86,
-    shares: 142,
-    reach: 18500,
-  },
-  {
-    id: crypto.randomUUID(),
-    name: "Customer Success Story",
-    likes: 690,
-    comments: 42,
-    shares: 73,
-    reach: 12800,
-  },
-  {
-    id: crypto.randomUUID(),
-    name: "Weekly Tips and Tricks",
-    likes: 2150,
-    comments: 134,
-    shares: 248,
-    reach: 42000,
-  },
-];
-
-let posts = loadPosts();
+let posts = [];
 let lastDeleted = null;
 let toastTimer = null;
 
@@ -64,7 +38,7 @@ const kpiTotalReach = document.getElementById("kpiTotalReach");
 const csvFileInput = document.getElementById("csvFile");
 const fileNameDisplay = document.getElementById("fileNameDisplay");
 const loadCsvBtn = document.getElementById("loadCsvBtn");
-const downloadSampleBtn = document.getElementById("downloadSampleBtn");
+const defaultDataBtn = document.getElementById("defaultDataBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 
 const searchInput = document.getElementById("searchInput");
@@ -79,69 +53,37 @@ const toastUndoBtn = document.getElementById("toastUndoBtn");
 // Theme Setup
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  const isDark = theme === "dark";
-  themeToggleBtn.setAttribute(
-    "aria-label",
-    isDark ? "Switch to light mode" : "Switch to dark mode"
-  );
-  themeToggleBtn.setAttribute(
-    "title",
-    isDark ? "Switch to light mode" : "Switch to dark mode"
-  );
+  localStorage.setItem(THEME_KEY, theme);
 }
 
 function initTheme() {
-  try {
-    const savedTheme = localStorage.getItem(THEME_KEY);
-    if (savedTheme === "dark" || savedTheme === "light") {
-      applyTheme(savedTheme);
-      return;
-    }
-  } catch {
-    // Ignore storage errors
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "dark" || saved === "light") {
+    applyTheme(saved);
+  } else {
+    applyTheme("light");
   }
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(prefersDark ? "dark" : "light");
 }
 
-themeToggleBtn.addEventListener("click", () => {
-  const current = document.documentElement.getAttribute("data-theme");
-  const next = current === "dark" ? "light" : "dark";
-  applyTheme(next);
-  try {
-    localStorage.setItem(THEME_KEY, next);
-  } catch {
-    // Ignore storage errors
-  }
-});
-
-// Smooth Scroll to Add New Post
-scrollToNewPostBtn.addEventListener("click", () => {
-  newPostSection.scrollIntoView({ behavior: "smooth", block: "start" });
-  setTimeout(() => {
-    postNameInput.focus({ preventScroll: true });
-  }, 450);
-});
-
-// Helpers
-function loadPosts() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // Fallback to defaults if storage is unavailable
-  }
-  return [...DEFAULT_POSTS];
+// Storage & Helpers
+function generateId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `post_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
 function savePosts() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
+}
+
+function loadStoredPosts() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(posts));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
-    // Ignore storage quota errors
+    return null;
   }
 }
 
@@ -149,32 +91,139 @@ function getInteractions(post) {
   return post.likes + post.comments + post.shares;
 }
 
-function getEngagementRate(post) {
+function getRate(post) {
   if (!post.reach || post.reach <= 0) return 0;
   return (getInteractions(post) / post.reach) * 100;
 }
 
 function formatNumber(num) {
-  return Number(num).toLocaleString("en-US");
+  return Number(num).toLocaleString();
 }
 
-function formatRate(rate) {
-  return `${rate.toFixed(2)}%`;
+function formatPercent(val) {
+  return `${val.toFixed(2)}%`;
 }
 
-function showToast(message, options = {}) {
-  const { canUndo = false, variant = "success" } = options;
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
 
+// Toast Notifications
+function showToast(message, { type = "success", showUndo = false } = {}) {
+  clearTimeout(toastTimer);
   toastMessage.textContent = message;
-  toast.classList.remove("toast-error", "toast-success");
-  toast.classList.add(variant === "error" ? "toast-error" : "toast-success");
-  toastUndoBtn.classList.toggle("hidden", !canUndo);
+  toast.classList.remove("toast-success", "toast-error", "show");
+  toast.classList.add(type === "error" ? "toast-error" : "toast-success");
+  toastUndoBtn.classList.toggle("hidden", !showUndo);
   toast.classList.add("show");
 
-  clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toast.classList.remove("show");
-  }, 3200);
+  }, showUndo ? 5000 : 3200);
+}
+
+// CSV Parsing
+function parseCsvLine(line) {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseCsvText(csvText) {
+  const lines = csvText
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length < 2) {
+    throw new Error("CSV must include a header row and at least one data row.");
+  }
+
+  const parsedPosts = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    if (cols.length < 5) {
+      throw new Error(`Row ${i + 1} is missing columns. Expected 5 values.`);
+    }
+
+    const [name, likesRaw, commentsRaw, sharesRaw, reachRaw] = cols;
+    const likes = Number(likesRaw);
+    const comments = Number(commentsRaw);
+    const shares = Number(sharesRaw);
+    const reach = Number(reachRaw);
+
+    if (!name) {
+      throw new Error(`Row ${i + 1}: Post Name cannot be empty.`);
+    }
+    if (
+      !Number.isInteger(likes) || likes < 0 ||
+      !Number.isInteger(comments) || comments < 0 ||
+      !Number.isInteger(shares) || shares < 0
+    ) {
+      throw new Error(`Row ${i + 1}: Likes, Comments, and Shares must be non-negative whole numbers.`);
+    }
+    if (!Number.isInteger(reach) || reach <= 0) {
+      throw new Error(`Row ${i + 1}: Reach must be a whole number greater than 0.`);
+    }
+
+    parsedPosts.push({
+      id: generateId(),
+      name,
+      likes,
+      comments,
+      shares,
+      reach,
+    });
+  }
+
+  return parsedPosts;
+}
+
+// Load example.csv from the same folder
+async function loadDefaultCsv({ showNotification = true } = {}) {
+  try {
+    const response = await fetch(SAMPLE_CSV_PATH, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`Could not load ${SAMPLE_CSV_PATH} (HTTP ${response.status}).`);
+    }
+    const text = await response.text();
+    posts = parseCsvText(text);
+    savePosts();
+    csvFileInput.value = "";
+    fileNameDisplay.textContent = "No file selected";
+    render();
+    if (showNotification) {
+      showToast(`Restored ${posts.length} default posts from ${SAMPLE_CSV_PATH}.`);
+    }
+  } catch (err) {
+    showToast(
+      `Failed to load ${SAMPLE_CSV_PATH}. Make sure you're running on a local server (e.g., Live Server).`,
+      { type: "error" }
+    );
+    console.error(err);
+  }
 }
 
 // Live Form Preview
@@ -188,17 +237,142 @@ function updateLivePreview() {
   const rate = reach > 0 ? (interactions / reach) * 100 : 0;
 
   previewInteractions.textContent = formatNumber(interactions);
-  previewRate.textContent = formatRate(rate);
+  previewRate.textContent = formatPercent(rate);
 }
+
+// Rendering
+function render() {
+  const totalPosts = posts.length;
+  const totalReach = posts.reduce((sum, p) => sum + p.reach, 0);
+  const avgRate =
+    totalPosts > 0
+      ? posts.reduce((sum, p) => sum + getRate(p), 0) / totalPosts
+      : 0;
+
+  // KPIs
+  kpiTotalPosts.textContent = formatNumber(totalPosts);
+  kpiAvgRate.textContent = formatPercent(avgRate);
+  kpiTotalReach.textContent = formatNumber(totalReach);
+
+  // Top Post & Spotlight
+  let topPost = null;
+  let maxRate = -1;
+  for (const post of posts) {
+    const r = getRate(post);
+    if (r > maxRate) {
+      maxRate = r;
+      topPost = post;
+    }
+  }
+
+  if (topPost) {
+    const interactions = getInteractions(topPost);
+    const delta = maxRate - avgRate;
+    const sign = delta >= 0 ? "+" : "";
+    spotlightSection.classList.remove("hidden");
+    spotlightTitle.textContent = topPost.name;
+    spotlightDelta.textContent = `${sign}${delta.toFixed(2)}% vs avg`;
+    spotlightLikes.textContent = formatNumber(topPost.likes);
+    spotlightComments.textContent = formatNumber(topPost.comments);
+    spotlightShares.textContent = formatNumber(topPost.shares);
+    spotlightInteractions.textContent = formatNumber(interactions);
+    spotlightReach.textContent = formatNumber(topPost.reach);
+    spotlightRate.textContent = formatPercent(maxRate);
+  } else {
+    spotlightTitle.textContent = "No posts yet";
+    spotlightDelta.textContent = "0.00% vs avg";
+    spotlightLikes.textContent = "0";
+    spotlightComments.textContent = "0";
+    spotlightShares.textContent = "0";
+    spotlightInteractions.textContent = "0";
+    spotlightReach.textContent = "0";
+    spotlightRate.textContent = "0.00%";
+  }
+
+  // Filter & Sort Table
+  const query = searchInput.value.trim().toLowerCase();
+  const sortMode = sortSelect.value;
+
+  const filtered = posts
+    .filter((post) => post.name.toLowerCase().includes(query))
+    .sort((a, b) => {
+      switch (sortMode) {
+        case "rate-asc":
+          return getRate(a) - getRate(b);
+        case "reach-desc":
+          return b.reach - a.reach;
+        case "interactions-desc":
+          return getInteractions(b) - getInteractions(a);
+        case "name-asc":
+          return a.name.localeCompare(b.name);
+        case "rate-desc":
+        default:
+          return getRate(b) - getRate(a);
+      }
+    });
+
+  if (filtered.length === 0) {
+    postsTableBody.innerHTML = "";
+    emptyState.classList.remove("hidden");
+    return;
+  }
+
+  emptyState.classList.add("hidden");
+
+  postsTableBody.innerHTML = filtered
+    .map((post) => {
+      const interactions = getInteractions(post);
+      const rate = getRate(post);
+      const isTop = topPost && post.id === topPost.id;
+      const barWidth = maxRate > 0 ? Math.min(100, (rate / maxRate) * 100) : 0;
+
+      return `
+        <tr class="${isTop ? "is-top-post" : ""}">
+          <td>
+            <div class="post-name-cell">
+              <span>${escapeHtml(post.name)}</span>
+              ${isTop ? '<span class="top-pill">★ Top</span>' : ""}
+            </div>
+          </td>
+          <td class="num-col">${formatNumber(post.likes)}</td>
+          <td class="num-col">${formatNumber(post.comments)}</td>
+          <td class="num-col">${formatNumber(post.shares)}</td>
+          <td class="num-col">${formatNumber(post.reach)}</td>
+          <td class="num-col">${formatNumber(interactions)}</td>
+          <td class="rate-col">
+            <div class="rate-cell">
+              <div class="rate-bar-bg">
+                <div class="rate-bar-fill" style="width: ${barWidth.toFixed(1)}%"></div>
+              </div>
+              <span class="rate-badge">${formatPercent(rate)}</span>
+            </div>
+          </td>
+          <td class="action-col">
+            <button type="button" class="btn-delete" data-id="${post.id}">Delete</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+// Event Listeners
+scrollToNewPostBtn.addEventListener("click", () => {
+  newPostSection.scrollIntoView({ behavior: "smooth" });
+  setTimeout(() => postNameInput.focus(), 350);
+});
+
+themeToggleBtn.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(current === "dark" ? "light" : "dark");
+});
 
 [likesInput, commentsInput, sharesInput, reachInput].forEach((input) => {
   input.addEventListener("input", updateLivePreview);
 });
 
-// Add Post
 postForm.addEventListener("submit", (e) => {
   e.preventDefault();
-
   const name = postNameInput.value.trim();
   const likes = Number(likesInput.value);
   const comments = Number(commentsInput.value);
@@ -206,40 +380,28 @@ postForm.addEventListener("submit", (e) => {
   const reach = Number(reachInput.value);
 
   if (!name) {
-    showToast("Please enter a post name.", { variant: "error" });
+    showToast("Please enter a post name.", { type: "error" });
+    postNameInput.focus();
     return;
   }
-  if (
-    !Number.isInteger(likes) || likes < 0 ||
-    !Number.isInteger(comments) || comments < 0 ||
-    !Number.isInteger(shares) || shares < 0
-  ) {
-    showToast("Likes, comments, and shares must be whole numbers (0 or higher).", { variant: "error" });
+  if (!Number.isInteger(likes) || likes < 0 || !Number.isInteger(comments) || comments < 0 || !Number.isInteger(shares) || shares < 0) {
+    showToast("Likes, Comments, and Shares must be non-negative whole numbers.", { type: "error" });
     return;
   }
   if (!Number.isInteger(reach) || reach <= 0) {
-    showToast("Reach must be a whole number greater than 0.", { variant: "error" });
+    showToast("Reach must be a whole number greater than 0.", { type: "error" });
+    reachInput.focus();
     return;
   }
 
-  const newPost = {
-    id: crypto.randomUUID(),
-    name,
-    likes,
-    comments,
-    shares,
-    reach,
-  };
-
-  posts.unshift(newPost);
+  posts.unshift({ id: generateId(), name, likes, comments, shares, reach });
   savePosts();
   postForm.reset();
   updateLivePreview();
   render();
-  showToast(`Added "${name}"`);
+  showToast(`Added "${name}".`);
 });
 
-// CSV Import / Export
 csvFileInput.addEventListener("change", () => {
   const file = csvFileInput.files[0];
   fileNameDisplay.textContent = file ? file.name : "No file selected";
@@ -248,239 +410,100 @@ csvFileInput.addEventListener("change", () => {
 loadCsvBtn.addEventListener("click", () => {
   const file = csvFileInput.files[0];
   if (!file) {
-    showToast("Please select a CSV file first.", { variant: "error" });
+    showToast("Please choose a CSV file first.", { type: "error" });
     return;
   }
 
   const reader = new FileReader();
-  reader.onload = (event) => {
+  reader.onload = (e) => {
     try {
-      const text = String(event.target.result || "").trim();
-      const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
-
-      if (lines.length < 2) {
-        throw new Error("CSV must contain a header row and at least one post.");
-      }
-
-      const imported = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
-        if (cols.length < 5) {
-          throw new Error(`Row ${i + 1} is missing required columns.`);
-        }
-        const [name, l, c, s, r] = cols;
-        const likes = Number(l);
-        const comments = Number(c);
-        const shares = Number(s);
-        const reach = Number(r);
-
-        if (
-          !name ||
-          !Number.isInteger(likes) || likes < 0 ||
-          !Number.isInteger(comments) || comments < 0 ||
-          !Number.isInteger(shares) || shares < 0 ||
-          !Number.isInteger(reach) || reach <= 0
-        ) {
-          throw new Error(`Invalid values on row ${i + 1}. Ensure numeric fields are whole numbers and Reach > 0.`);
-        }
-
-        imported.push({
-          id: crypto.randomUUID(),
-          name,
-          likes,
-          comments,
-          shares,
-          reach,
-        });
-      }
-
-      posts = imported;
+      posts = parseCsvText(String(e.target.result));
       savePosts();
       render();
-      showToast(`Successfully loaded ${imported.length} posts.`);
+      showToast(`Loaded ${posts.length} posts from "${file.name}".`);
     } catch (err) {
-      showToast(err.message, { variant: "error" });
+      showToast(err.message, { type: "error" });
     }
+  };
+  reader.onerror = () => {
+    showToast("Failed to read the selected file.", { type: "error" });
   };
   reader.readAsText(file);
 });
 
-downloadSampleBtn.addEventListener("click", () => {
-  const sample = [
-    "Post Name,Likes,Comments,Shares,Reach",
-    "Spring Launch,1200,80,100,18000",
-    "Behind the Scenes,900,50,70,12000",
-    "Community Q&A,640,95,45,9500",
-  ].join("\n");
-  triggerDownload(sample, "engagetrack-sample.csv");
-  showToast("Downloaded sample CSV.");
+defaultDataBtn.addEventListener("click", () => {
+  loadDefaultCsv({ showNotification: true });
 });
 
 exportCsvBtn.addEventListener("click", () => {
   if (posts.length === 0) {
-    showToast("No posts available to export.", { variant: "error" });
+    showToast("There are no posts to export.", { type: "error" });
     return;
   }
-  const rows = [
-    "Post Name,Likes,Comments,Shares,Reach",
-    ...posts.map((p) => `"${p.name.replace(/"/g, '""')}",${p.likes},${p.comments},${p.shares},${p.reach}`),
-  ];
-  triggerDownload(rows.join("\n"), `engagetrack-posts-${new Date().toISOString().slice(0, 10)}.csv`);
-  showToast("Exported CSV file");
-});
 
-function triggerDownload(content, filename) {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const escapeCsv = (val) => {
+    const str = String(val);
+    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+
+  const rows = [
+    ["Post Name", "Likes", "Comments", "Shares", "Reach"].join(","),
+    ...posts.map((p) =>
+      [escapeCsv(p.name), p.likes, p.comments, p.shares, p.reach].join(",")
+    ),
+  ];
+
+  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = "engagetrack_export.csv";
+  document.body.appendChild(link);
   link.click();
+  document.body.removeChild(link);
   URL.revokeObjectURL(url);
-}
+  showToast("Exported posts to CSV.");
+});
 
-// Search & Sort
 searchInput.addEventListener("input", render);
 sortSelect.addEventListener("change", render);
 
-// Undo Delete
-toastUndoBtn.addEventListener("click", () => {
-  if (lastDeleted) {
-    posts.splice(lastDeleted.index, 0, lastDeleted.post);
-    lastDeleted = null;
-    savePosts();
-    render();
-    toast.classList.remove("show");
-  }
+postsTableBody.addEventListener("click", (e) => {
+  const btn = e.target.closest(".btn-delete");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const index = posts.findIndex((p) => p.id === id);
+  if (index === -1) return;
+
+  const [removed] = posts.splice(index, 1);
+  lastDeleted = { post: removed, index };
+  savePosts();
+  render();
+  showToast(`Deleted "${removed.name}".`, { showUndo: true });
 });
 
-// Main Render
-function render() {
-  const totalPosts = posts.length;
-  const totalReach = posts.reduce((sum, p) => sum + p.reach, 0);
-  const avgRate =
-    totalPosts > 0
-      ? posts.reduce((sum, p) => sum + getEngagementRate(p), 0) / totalPosts
-      : 0;
+toastUndoBtn.addEventListener("click", () => {
+  if (!lastDeleted) return;
+  posts.splice(lastDeleted.index, 0, lastDeleted.post);
+  lastDeleted = null;
+  savePosts();
+  render();
+  toast.classList.remove("show");
+});
 
-  // KPIs
-  kpiTotalPosts.textContent = formatNumber(totalPosts);
-  kpiAvgRate.textContent = formatRate(avgRate);
-  kpiTotalReach.textContent = formatNumber(totalReach);
+// Initialize
+async function init() {
+  initTheme();
+  updateLivePreview();
 
-  // Top Performing Post Spotlight
-  let topPost = null;
-  let maxRate = -1;
-  posts.forEach((p) => {
-    const rate = getEngagementRate(p);
-    if (rate > maxRate) {
-      maxRate = rate;
-      topPost = p;
-    }
-  });
-
-  if (topPost) {
-    spotlightSection.classList.remove("hidden");
-    const delta = maxRate - avgRate;
-    spotlightTitle.textContent = topPost.name;
-    spotlightDelta.textContent = `${delta >= 0 ? "+" : ""}${delta.toFixed(2)}% vs avg`;
-    spotlightLikes.textContent = formatNumber(topPost.likes);
-    spotlightComments.textContent = formatNumber(topPost.comments);
-    spotlightShares.textContent = formatNumber(topPost.shares);
-    spotlightInteractions.textContent = formatNumber(getInteractions(topPost));
-    spotlightReach.textContent = formatNumber(topPost.reach);
-    spotlightRate.textContent = formatRate(maxRate);
+  const stored = loadStoredPosts();
+  if (stored && stored.length > 0) {
+    posts = stored;
+    render();
   } else {
-    spotlightSection.classList.add("hidden");
+    await loadDefaultCsv({ showNotification: false });
+    render();
   }
-
-  // Filter & Sort Table
-  const query = searchInput.value.trim().toLowerCase();
-  const sortMode = sortSelect.value;
-
-  const filtered = posts.filter((p) => p.name.toLowerCase().includes(query));
-  filtered.sort((a, b) => {
-    switch (sortMode) {
-      case "rate-asc":
-        return getEngagementRate(a) - getEngagementRate(b);
-      case "reach-desc":
-        return b.reach - a.reach;
-      case "interactions-desc":
-        return getInteractions(b) - getInteractions(a);
-      case "name-asc":
-        return a.name.localeCompare(b.name);
-      case "rate-desc":
-      default:
-        return getEngagementRate(b) - getEngagementRate(a);
-    }
-  });
-
-  postsTableBody.innerHTML = "";
-  if (filtered.length === 0) {
-    emptyState.classList.remove("hidden");
-    return;
-  }
-  emptyState.classList.add("hidden");
-
-  filtered.forEach((post) => {
-    const interactions = getInteractions(post);
-    const rate = getEngagementRate(post);
-    const barWidth = maxRate > 0 ? Math.min(100, (rate / maxRate) * 100) : 0;
-    const isTop = topPost && post.id === topPost.id;
-
-    const tr = document.createElement("tr");
-    if (isTop) tr.classList.add("is-top-post");
-
-    tr.innerHTML = `
-      <td>
-        <div class="post-name-cell">
-          <span>${escapeHtml(post.name)}</span>
-          ${isTop ? '<span class="top-pill">★ Top</span>' : ""}
-        </div>
-      </td>
-      <td class="num-col">${formatNumber(post.likes)}</td>
-      <td class="num-col">${formatNumber(post.comments)}</td>
-      <td class="num-col">${formatNumber(post.shares)}</td>
-      <td class="num-col">${formatNumber(post.reach)}</td>
-      <td class="num-col">${formatNumber(interactions)}</td>
-      <td class="rate-col">
-        <div class="rate-cell">
-          <div class="rate-bar-bg">
-            <div class="rate-bar-fill" style="width: ${barWidth.toFixed(1)}%"></div>
-          </div>
-          <span class="rate-badge">${formatRate(rate)}</span>
-        </div>
-      </td>
-      <td class="action-col">
-        <button type="button" class="btn-delete" data-id="${post.id}">Delete</button>
-      </td>
-    `;
-
-    tr.querySelector(".btn-delete").addEventListener("click", () => {
-      const index = posts.findIndex((item) => item.id === post.id);
-      if (index !== -1) {
-        lastDeleted = { post: posts[index], index };
-        posts.splice(index, 1);
-        savePosts();
-        render();
-        showToast(`Deleted "${post.name}"`, { canUndo: true });
-      }
-    });
-
-    postsTableBody.appendChild(tr);
-  });
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-// Initial render
-initTheme();
-updateLivePreview();
-render();
+init();
