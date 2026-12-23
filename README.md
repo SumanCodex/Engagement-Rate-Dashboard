@@ -1,6 +1,6 @@
 # EngageTrack — Engagement Rate Dashboard
 
-A lightweight, minimal social media analytics dashboard that calculates post engagement rates and automatically spotlights your top-performing post. Built with pure HTML, CSS, and vanilla JavaScript—no frameworks or build tools required.
+A lightweight, minimal social media analytics dashboard that calculates post engagement rates and automatically spotlights your top-performing post. Built with pure HTML, CSS, and vanilla JavaScript.
 
 ## ✨ Features
 
@@ -22,6 +22,7 @@ $$\text{Engagement Rate (\%)} = \left( \frac{\text{Likes} + \text{Comments} + \t
 
 ```text
 engagetrack/
+├── example.csv  # Sample CSV file with required structure
 ├── index.html   # Page structure and dashboard layout
 ├── styles.css   # Styling, responsive grid, and light/dark theme tokens
 └── script.js    # Calculations, CSV handling, search/sort, and localStorage
